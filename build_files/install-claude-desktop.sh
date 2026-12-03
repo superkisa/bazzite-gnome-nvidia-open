@@ -51,9 +51,19 @@ gpg --batch --quiet --dearmor -o keyring.gpg "$keyring"
 [ "$(gpg --batch --show-keys --with-colons keyring.gpg | awk -F: '/^fpr/ { print $10 }')" = "$fingerprint" ] ||
 	fail "pinned key does not have fingerprint $fingerprint"
 
-curl -fsSL --retry 3 -o InRelease "$repo/dists/$suite/InRelease"
-gpgv --keyring "$work/keyring.gpg" --output Release InRelease ||
-	fail "InRelease signature does not verify against the pinned key"
+# Like apt, prefer the inline-signed InRelease and fall back to Release plus
+# its detached Release.gpg; the repo has published each layout at times. Both
+# paths verify against the same pinned key.
+if curl -fsSL --retry 3 -o InRelease "$repo/dists/$suite/InRelease"; then
+	gpgv --keyring "$work/keyring.gpg" --output Release InRelease ||
+		fail "InRelease signature does not verify against the pinned key"
+else
+	echo "install-claude-desktop: no InRelease, using Release and Release.gpg"
+	curl -fsSL --retry 3 -o Release "$repo/dists/$suite/Release"
+	curl -fsSL --retry 3 -o Release.gpg "$repo/dists/$suite/Release.gpg"
+	gpgv --keyring "$work/keyring.gpg" Release.gpg Release ||
+		fail "Release.gpg signature does not verify against the pinned key"
+fi
 
 # The key also signs Anthropic's other repos, so a validly signed index is not
 # enough: like apt, insist that it is the suite that was asked for.
@@ -132,6 +142,7 @@ rm claude-desktop.deb
 	$0 ~ /^usr\/lib\/claude-desktop\// { next }
 	$0 ~ /^usr\/share\/applications\/com\.anthropic\.Claude\.desktop$/ { next }
 	$0 ~ /^usr\/share\/icons\/hicolor\/[^\/]+\/apps\/claude-desktop\.(png|svg)$/ { next }
+	$0 ~ /^usr\/share\/pixmaps\/claude-desktop\.png$/ { next }
 	$0 ~ /^usr\/share\/doc\/claude-desktop\/copyright$/ { next }
 	$0 ~ /^usr\/share\/lintian\/overrides\/claude-desktop$/ { next } # Debian-only
 	{ print "install-claude-desktop: unhandled file in the .deb: " $0 > "/dev/stderr"; bad = 1 }
@@ -151,6 +162,7 @@ install -Dm0644 data/usr/share/applications/com.anthropic.Claude.desktop \
 for icon in data/usr/share/icons/hicolor/*/apps/claude-desktop.*; do
 	install -Dm0644 "$icon" "/${icon#data/}"
 done
+install -Dm0644 data/usr/share/pixmaps/claude-desktop.png /usr/share/pixmaps/claude-desktop.png
 install -Dm0644 data/usr/share/doc/claude-desktop/copyright /usr/share/doc/claude-desktop/copyright
 
 # Chromium's user-namespace sandbox works on Bazzite, so the SUID fallback
