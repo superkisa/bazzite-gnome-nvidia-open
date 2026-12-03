@@ -49,9 +49,12 @@ install_fedora_packages() {
 	install_yum_repo vscode
 	dnf5 install -y code
 
+	# Bazzite disables Terra in /etc/dnf/repos.override.d/, which wins over
+	# our repo file's enabled=1, so enable it per command. It stays disabled
+	# in the final image, as Bazzite intends.
 	install_yum_repo terra
-	dnf5 install -y --nogpgcheck terra-release terra-gpg-keys
-	dnf5 install -y zed ghostty
+	dnf5 install -y --enablerepo=terra --nogpgcheck terra-release terra-gpg-keys
+	dnf5 install -y --enablerepo=terra zed ghostty
 
 	install_chatgpt
 	install_netbird
