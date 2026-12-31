@@ -10,7 +10,7 @@ set -ouex pipefail
 # package with dnf5 instead, and drop the Claude checks in build.sh's
 # rebuild_desktop_caches.
 #
-# Trust chain, same as apt's: the pinned signing key verifies InRelease, whose
+# Trust chain, same as apt's: the pinned signing key verifies Release, whose
 # SHA256 covers Packages, whose SHA256 covers the .deb. Each step fails the
 # build on a mismatch. The newest version is picked on every build, so the
 # daily rebuild is the update mechanism (the app never self-updates on Linux).
@@ -51,14 +51,13 @@ gpg --batch --quiet --dearmor -o keyring.gpg "$keyring"
 [ "$(gpg --batch --show-keys --with-colons keyring.gpg | awk -F: '/^fpr/ { print $10 }')" = "$fingerprint" ] ||
 	fail "pinned key does not have fingerprint $fingerprint"
 
-# Like apt, prefer the inline-signed InRelease and fall back to Release plus
-# its detached Release.gpg; the repo has published each layout at times. Both
-# paths verify against the same pinned key.
-if curl -fsSL --retry 3 -o InRelease "$repo/dists/$suite/InRelease"; then
-	gpgv --keyring "$work/keyring.gpg" --output Release InRelease ||
-		fail "InRelease signature does not verify against the pinned key"
+# The repo sometimes serves a broken InRelease alongside a valid detached
+# signature. Keep gpgv's output separate until verification succeeds.
+if curl -fsSL --retry 3 -o InRelease "$repo/dists/$suite/InRelease" &&
+	gpgv --keyring "$work/keyring.gpg" --output Release.inline InRelease; then
+	mv Release.inline Release
 else
-	echo "install-claude-desktop: no InRelease, using Release and Release.gpg"
+	echo "install-claude-desktop: could not verify InRelease, trying Release and Release.gpg" >&2
 	curl -fsSL --retry 3 -o Release "$repo/dists/$suite/Release"
 	curl -fsSL --retry 3 -o Release.gpg "$repo/dists/$suite/Release.gpg"
 	gpgv --keyring "$work/keyring.gpg" Release.gpg Release ||
